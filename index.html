@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ワーキングメモリ・ラボ｜なぜ白紙復元法が効くのか</title>
+<style>
+  :root{
+    --paper:#EAEFEC;
+    --surface:#FFFFFF;
+    --ink:#16241F;
+    --ink-soft:#5C6E68;
+    --ink-faint:#8A9A94;
+    --brand:#0F6E56;       /* 本棚＝長期記憶 */
+    --brand-dark:#0B5644;
+    --brand-tint:#DEEDE7;
+    --wood:#A06B3E;        /* 作業机＝ワーキングメモリ */
+    --wood-dark:#7C5230;
+    --wood-tint:#F0E2D2;
+    --wood-line:#C99B6B;
+    --ng:#B23A33;
+    --ng-tint:#F7E5E3;
+    --amber:#9A6B0B;
+    --amber-tint:#FAEFD6;
+    --line:#D4DEDA;
+    --mono:"SF Mono","Roboto Mono",Menlo,Consolas,"Courier New",monospace;
+    --jp:"Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic","YuGothic","Meiryo",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html{scroll-behavior:smooth;}
+  body{
+    font-family:var(--jp);background:var(--paper);color:var(--ink);
+    line-height:1.7;overscroll-behavior-y:none;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .num{font-family:var(--mono);font-feature-settings:"tnum";}
+  .wrap{max-width:600px;margin:0 auto;}
+
+  /* ---------- progress rail ---------- */
+  .rail{position:fixed;top:0;left:0;height:3px;width:0;background:var(--brand);z-index:50;transition:width .15s linear;}
+
+  /* ---------- section frame ---------- */
+  section{padding:54px 22px;border-bottom:1px solid var(--line);}
+  .eyebrow{
+    font-family:var(--mono);font-size:11.5px;letter-spacing:.2em;color:var(--brand);
+    text-transform:uppercase;display:flex;align-items:center;gap:9px;margin-bottom:16px;
+  }
+  .eyebrow .step{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:22px;height:22px;border:1.5px solid var(--brand);border-radius:50%;
+    font-size:11px;font-weight:700;flex:none;
+  }
+  h2{font-size:25px;font-weight:800;line-height:1.32;letter-spacing:-.01em;}
+  h2 .hl{color:var(--brand);}
+  p.body{color:var(--ink-soft);font-size:15px;margin-top:14px;}
+  p.body strong{color:var(--ink);font-weight:700;}
+  .pull{
+    margin:22px 0 6px;padding:16px 18px;background:var(--surface);
+    border-left:3px solid var(--brand);border-radius:0 10px 10px 0;
+    font-size:14.5px;color:var(--ink);
+  }
+
+  /* ---------- HERO ---------- */
+  #hero{background:linear-gradient(180deg,#0B5644 0%,#0F6E56 62%,#15806A 100%);color:#fff;border:none;padding:46px 22px 40px;}
+  #hero .eyebrow{color:#9FE6CF;}
+  #hero .eyebrow .step{display:none;}
+  #hero .eyebrow::before{content:"";width:24px;height:2px;background:#9FE6CF;display:inline-block;}
+  #hero h1{font-size:32px;font-weight:800;line-height:1.28;letter-spacing:-.01em;margin-top:6px;}
+  #hero h1 em{font-style:normal;color:#FFD9A8;}
+  #hero .sub{color:#C9EBE0;font-size:15px;margin-top:16px;max-width:42ch;}
+  .scrollcue{margin-top:30px;font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;color:#9FE6CF;display:flex;align-items:center;gap:8px;}
+  .scrollcue::after{content:"";width:1px;height:26px;background:linear-gradient(#9FE6CF,transparent);display:inline-block;animation:cue 1.8s ease-in-out infinite;}
+  @keyframes cue{0%,100%{opacity:.3;transform:translateY(-3px)}50%{opacity:1;transform:translateY(3px)}}
+
+  /* ---------- DESK (signature) ---------- */
+  .desk-stage{margin-top:26px;}
+  .desk-label{display:flex;justify-content:space-between;align-items:flex-end;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:#9FE6CF;margin-bottom:8px;}
+  .desk{
+    position:relative;background:linear-gradient(180deg,var(--wood) 0%,var(--wood-dark) 100%);
+    border-radius:12px;padding:16px 14px 14px;
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.18),0 10px 24px rgba(0,0,0,.28);
+  }
+  .desk::after{content:"";position:absolute;left:8%;right:8%;bottom:-9px;height:9px;background:var(--wood-dark);border-radius:0 0 10px 10px;filter:brightness(.8);}
+  .slots{display:flex;gap:8px;justify-content:center;min-height:74px;align-items:flex-end;flex-wrap:wrap;}
+  .slot{
+    width:42px;height:58px;border:1.5px dashed rgba(255,255,255,.35);border-radius:6px;
+    display:flex;align-items:center;justify-content:center;flex:none;
+  }
+  .sheet{
+    width:42px;height:58px;border-radius:6px;background:#FBFAF6;color:var(--ink);
+    display:flex;align-items:center;justify-content:center;font-family:var(--mono);
+    font-size:20px;font-weight:700;box-shadow:0 3px 7px rgba(0,0,0,.25);
+    transform-origin:bottom center;animation:drop .32s cubic-bezier(.18,.9,.3,1.2);
+  }
+  .sheet.over{background:var(--ng-tint);color:var(--ng);animation:drop .32s cubic-bezier(.18,.9,.3,1.2),tilt 1.6s ease-in-out infinite .3s;}
+  @keyframes drop{from{transform:translateY(-26px) scale(.9);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+  @keyframes tilt{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+  .desk.shake{animation:shake .4s ease;}
+  @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+
+  /* ---------- interactive blocks ---------- */
+  .lab{
+    margin-top:22px;background:var(--surface);border:1px solid var(--line);
+    border-radius:14px;padding:20px 18px;box-shadow:0 1px 0 rgba(0,0,0,.02);
+  }
+  .lab-tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;color:var(--wood-dark);background:var(--wood-tint);padding:3px 9px;border-radius:99px;display:inline-block;margin-bottom:12px;}
+  .lab h3{font-size:17px;font-weight:800;margin-bottom:6px;}
+  .lab p.note{font-size:13.5px;color:var(--ink-soft);}
+  .stim{
+    font-family:var(--mono);font-size:34px;font-weight:700;letter-spacing:.14em;
+    text-align:center;padding:22px 8px;background:var(--ink);color:#fff;border-radius:10px;margin:14px 0;
+    min-height:80px;display:flex;align-items:center;justify-content:center;
+  }
+  .stim.small{font-size:24px;letter-spacing:.08em;}
+  .recall-in{
+    width:100%;font-family:var(--mono);font-size:22px;text-align:center;letter-spacing:.1em;
+    padding:13px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);
+  }
+  .recall-in:focus{outline:none;border-color:var(--brand);}
+  .btn{
+    appearance:none;border:none;cursor:pointer;font-family:var(--jp);font-weight:700;
+    font-size:15px;padding:13px 18px;border-radius:10px;background:var(--brand);color:#fff;
+    width:100%;margin-top:12px;transition:transform .08s ease,background .2s;
+  }
+  .btn:active{transform:scale(.98);}
+  .btn.ghost{background:var(--surface);color:var(--brand);border:1.5px solid var(--brand);}
+  .btn:disabled{opacity:.45;cursor:default;}
+  .row{display:flex;gap:10px;}
+  .row .btn{margin-top:12px;}
+  .verdict{margin-top:14px;padding:14px 16px;border-radius:10px;font-size:14.5px;display:none;}
+  .verdict.show{display:block;animation:fade .3s ease;}
+  .verdict.ok{background:var(--brand-tint);color:var(--brand-dark);}
+  .verdict.ng{background:var(--ng-tint);color:var(--ng);}
+  .verdict.amb{background:var(--amber-tint);color:var(--amber);}
+  .verdict b{font-weight:800;}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+  .countbig{font-family:var(--mono);font-size:46px;font-weight:800;line-height:1;color:var(--ink);}
+  .countbig .u{font-size:16px;color:var(--ink-soft);font-weight:600;margin-left:4px;}
+
+  /* ---------- two paths ---------- */
+  .paths{margin-top:20px;display:grid;gap:14px;}
+  .path{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;}
+  .path .ph{display:flex;align-items:center;gap:10px;font-weight:800;font-size:16px;}
+  .path .ico{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;font-size:18px;}
+  .path.bundle .ico{background:var(--wood-tint);color:var(--wood-dark);}
+  .path.store .ico{background:var(--brand-tint);color:var(--brand-dark);}
+  .path p{font-size:14px;color:var(--ink-soft);margin-top:10px;}
+  .chunk-demo{margin-top:12px;}
+  .chunk-row{font-family:var(--mono);font-size:26px;text-align:center;letter-spacing:.06em;padding:12px;background:var(--ink);color:#fff;border-radius:9px;transition:.25s;}
+  .chunk-row .g{display:inline-block;padding:0 2px;}
+  .chunk-row.on .g{background:rgba(255,217,168,.22);border-radius:5px;margin:0 3px;padding:2px 6px;}
+  .toggle{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;font-size:14px;color:var(--ink-soft);}
+  .sw{width:46px;height:26px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;transition:.2s;flex:none;}
+  .sw.on{background:var(--brand);}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.3);}
+  .sw.on::after{left:23px;}
+
+  /* ---------- reveal: 白紙復元 ---------- */
+  #reveal{background:#10241D;color:#fff;border:none;}
+  #reveal .eyebrow{color:#7FD6BC;}
+  #reveal .eyebrow .step{border-color:#7FD6BC;}
+  #reveal h2{color:#fff;}
+  #reveal h2 .hl{color:#FFD9A8;}
+  #reveal p.body{color:#B7CFC7;}
+  #reveal p.body strong{color:#fff;}
+  .flow{margin-top:24px;display:grid;gap:0;}
+  .fstep{display:flex;gap:14px;align-items:flex-start;padding:2px 0;}
+  .fstep .dot{display:flex;flex-direction:column;align-items:center;flex:none;}
+  .fstep .dot i{width:13px;height:13px;border-radius:50%;background:#FFD9A8;display:block;margin-top:6px;}
+  .fstep .dot span{width:2px;flex:1;background:rgba(255,217,168,.3);margin-top:4px;min-height:26px;}
+  .fstep:last-child .dot span{display:none;}
+  .fstep .ft{padding-bottom:18px;}
+  .fstep .ft b{display:block;color:#fff;font-size:15.5px;font-weight:700;}
+  .fstep .ft p{color:#9FBDB3;font-size:13.5px;margin-top:3px;}
+
+  /* ---------- guidelines ---------- */
+  .guide{margin-top:20px;display:grid;gap:12px;}
+  .gcard{display:flex;gap:14px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:16px;}
+  .gcard .gn{font-family:var(--mono);font-size:13px;font-weight:800;color:#fff;background:var(--brand);width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex:none;}
+  .gcard b{font-size:15.5px;font-weight:800;}
+  .gcard p{font-size:13.5px;color:var(--ink-soft);margin-top:3px;}
+
+  /* ---------- CTA ---------- */
+  #cta{background:var(--brand);color:#fff;border:none;text-align:center;padding:46px 22px 52px;}
+  #cta .eyebrow{color:#9FE6CF;justify-content:center;}
+  #cta .eyebrow::before{content:"";width:24px;height:2px;background:#9FE6CF;display:inline-block;}
+  #cta .eyebrow .step{display:none;}
+  #cta h2{color:#fff;font-size:23px;}
+  #cta p{color:#C9EBE0;font-size:14.5px;margin-top:12px;}
+  .qr{width:150px;height:150px;background:#fff;border-radius:14px;margin:22px auto 0;display:flex;align-items:center;justify-content:center;padding:12px;}
+  .qr img{width:100%;height:100%;}
+  .linebtn{display:inline-block;margin-top:18px;background:#06C755;color:#fff;font-weight:800;font-size:15px;padding:14px 30px;border-radius:99px;text-decoration:none;}
+  .brand-foot{margin-top:26px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#9FE6CF;}
+
+  @media(min-width:600px){.paths{grid-template-columns:1fr 1fr;}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}html{scroll-behavior:auto;}}
+</style>
+</head>
+<body>
+<div class="rail" id="rail"></div>
+<div class="wrap">
+
+  <!-- HERO -->
+  <section id="hero">
+    <div class="eyebrow">宅建資格ラボ ／ 学習科学ラボ</div>
+    <h1>あなたの<em>作業机</em>には、<br>広さの限りがある。</h1>
+    <p class="sub">ワーキングメモリは、いま手元で情報を扱うための「作業机」。広さには上限があり、置けるものを超えると、古いものから押し出される。この性質を理解すると、なぜ白紙復元法が効くのかが見えてくる。</p>
+
+    <div class="desk-stage">
+      <div class="desk-label"><span>作業机（ワーキングメモリ）</span><span id="deskCount">0 / 4</span></div>
+      <div class="desk" id="heroDesk">
+        <div class="slots" id="heroSlots"></div>
+      </div>
+    </div>
+    <button class="btn ghost" id="heroAdd" style="margin-top:18px;background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.4);">資料を1枚のせる</button>
+
+    <div class="scrollcue">下へ読み進める</div>
+  </section>
+
+  <!-- STEP 1: 机の広さを測る -->
+  <section id="s1">
+    <div class="eyebrow"><span class="step">1</span>机の広さを測る</div>
+    <h2>まず、自分の作業机が<br><span class="hl">何枚ぶんか</span>を確かめる。</h2>
+    <p class="body">数字を順番に表示します。消えたあと、同じ並びを入力してください。正解するたびに1枚長くなります。どこで止まるか——それが、いま数字を保持できる机の広さです。</p>
+
+    <div class="lab">
+      <span class="lab-tag">EXPERIMENT — 数唱スパン</span>
+      <h3>数字スパン・テスト</h3>
+      <p class="note">「はじめる」を押すと数字が一瞬表示されます。</p>
+      <div class="stim" id="spanStim">—</div>
+      <input class="recall-in" id="spanInput" inputmode="numeric" placeholder="表示された数字を入力" style="display:none;">
+      <button class="btn" id="spanBtn">はじめる</button>
+      <div class="verdict" id="spanVerdict"></div>
+    </div>
+
+    <div class="pull">数字なら多くの人が <strong class="num">5〜9枚</strong> 前後で止まります。古くは「<span class="num">7±2</span>」、近年の研究では束ね方次第で実質「<span class="num">4</span>」前後とも言われます。いずれにせよ、机は無限ではありません。</div>
+  </section>
+
+  <!-- STEP 2: なぜ困るのか -->
+  <section id="s2">
+    <div class="eyebrow"><span class="step">2</span>なぜ「わかったのに思い出せない」が起きるのか</div>
+    <h2>新しい資料をのせると、<br><span class="hl">古い資料が押し出される。</span></h2>
+    <p class="body">机が埋まっている状態で別の作業が割り込むと、さっきまであった情報が机から落ちます。これが<strong>干渉</strong>。授業直後は「わかった」のに、次の論点に進んだ瞬間に前のが消える——その正体です。</p>
+
+    <div class="lab">
+      <span class="lab-tag">EXPERIMENT — 干渉</span>
+      <h3>割り込み実験</h3>
+      <p class="note">6つの単語を覚えます。そのあと、すぐ思い出す場合と、計算を1回はさんでから思い出す場合を比べます。</p>
+      <div class="stim small" id="intStim">準備ができたら開始</div>
+      <input class="recall-in" id="intInput" placeholder="覚えた言葉を空白区切りで" style="display:none;">
+      <button class="btn" id="intBtn">6つの単語を見る</button>
+      <div class="verdict" id="intVerdict"></div>
+    </div>
+
+    <div class="pull">割り込みが入るほど、机からこぼれる量は増えます。<strong>詰め込み学習で「進めたのに残らない」</strong>のは、意志の弱さではなく机の構造によるものです。</div>
+  </section>
+
+  <!-- STEP 3: 二つの道 -->
+  <section id="s3">
+    <div class="eyebrow"><span class="step">3</span>限界を突破する二つの道</div>
+    <h2>机を広げるのではなく、<br><span class="hl">置き方と、しまい方を変える。</span></h2>
+    <p class="body">机そのものはほぼ広げられません。打つ手は二つ。資料を<strong>束ねて1枚に減らす</strong>か、机から<strong>本棚（長期記憶）へ移す</strong>か。</p>
+
+    <div class="paths">
+      <div class="path bundle">
+        <div class="ph"><span class="ico">📎</span>束ねる（チャンク化）</div>
+        <p>バラバラの情報を意味のまとまりにして、机が数える枚数を減らす。下のスイッチで効果を体感できます。</p>
+        <div class="chunk-demo">
+          <div class="chunk-row" id="chunkRow">09012345678</div>
+          <div class="toggle"><span>束ねる</span><div class="sw" id="chunkSw"></div></div>
+        </div>
+      </div>
+      <div class="path store">
+        <div class="ph"><span class="ico">📚</span>本棚へ移す（長期記憶化）</div>
+        <p>机の上で繰り返し扱った情報は、本棚へ移る。一度しまえば机を占有しません。必要なときに引き出して使う——その引き出す訓練が次の鍵です。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- REVEAL: 白紙復元法 -->
+  <section id="reveal">
+    <div class="eyebrow"><span class="step">4</span>白紙復元法の正体</div>
+    <h2>白紙復元法は、<br><span class="hl">本棚から机へ引き出す訓練。</span></h2>
+    <p class="body">教材を見ながら書き写すのは、机の上で資料を眺めているだけ。何も見ずに白紙へ書き出すと、<strong>本棚を開けて中身を机へ取り出す</strong>動作が強制されます。この「引き出し」を繰り返すほど、本棚の出し入れが速く確実になる——これが定着の仕組みです。</p>
+
+    <div class="flow">
+      <div class="fstep"><div class="dot"><i></i><span></span></div><div class="ft"><b>何も見ずに書き出す</b><p>本棚を開ける合図。机に手がかりがない状態をつくる。</p></div></div>
+      <div class="fstep"><div class="dot"><i></i><span></span></div><div class="ft"><b>出てこない箇所が見える</b><p>引き出せなかった＝本棚の整理が甘い場所。ここが次の学習対象。</p></div></div>
+      <div class="fstep"><div class="dot"><i></i><span></span></div><div class="ft"><b>そこだけ照合して戻す</b><p>落ちた資料を本棚の正しい場所へ。全範囲をやり直さない。</p></div></div>
+      <div class="fstep"><div class="dot"><i></i><span></span></div><div class="ft"><b>間隔をあけて再び引き出す</b><p>出し入れの経路が太くなる。これが「忘れにくさ」の実体。</p></div></div>
+    </div>
+
+    <p class="body" style="margin-top:22px;">つまり白紙復元法は、机の狭さを前提に、本棚を鍛えにいく方法です。机を広げようとする無理な努力ではなく、構造に沿った合理的な打ち手だと言えます。</p>
+  </section>
+
+  <!-- GUIDELINES -->
+  <section id="s5">
+    <div class="eyebrow"><span class="step">5</span>机と本棚をふまえた学習指針</div>
+    <h2>結論は、たった<span class="hl">三つ。</span></h2>
+    <div class="guide">
+      <div class="gcard"><span class="gn">1</span><div><b>一度に詰め込まない</b><p>机に同時にのせる新情報を絞る。1回の学習で扱う論点を小さく区切る。</p></div></div>
+      <div class="gcard"><span class="gn">2</span><div><b>束ねてから置く</b><p>関連する知識を意味のまとまりにしてから覚える。机が数える枚数を先に減らす。</p></div></div>
+      <div class="gcard"><span class="gn">3</span><div><b>繰り返し引き出す</b><p>白紙復元と過去問で、本棚から机へ出す動作を反復する。間隔をあける（分散学習）、分野を混ぜる（インターリービング）とさらに効く。</p></div></div>
+    </div>
+    <div class="pull" style="margin-top:22px;">白紙復元法を習得したなら、あとは<strong>引き出す回数</strong>を増やす段階です。分散学習で間隔を設計し、分野別の過去問で引き出し先を変える——それが机の狭さに勝つ道筋です。</div>
+  </section>
+
+  <!-- CTA -->
+  <section id="cta">
+    <div class="eyebrow">宅建資格ラボからのご案内</div>
+    <h2>学習法の続きは、LINEで。</h2>
+    <p>白紙復元法・分散学習・分野別過去問の具体的な進め方を配信しています。質問や無料相談もこちらから。</p>
+    <div class="qr"><img id="qrImg" alt="LINE友だち追加QRコード"></div>
+    <a class="linebtn" href="https://lin.ee/ulZ2GFN">友だち追加する</a>
+    <div class="brand-foot">楽に、速く、自分を信じる力を。</div>
+  </section>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+  /* progress rail */
+  var rail = document.getElementById('rail');
+  function onScroll(){
+    var h = document.documentElement.scrollHeight - window.innerHeight;
+    rail.style.width = (h>0 ? (window.scrollY/h*100) : 0) + '%';
+  }
+  window.addEventListener('scroll', onScroll, {passive:true}); onScroll();
+
+  /* ---- HERO desk ---- */
+  var CAP = 4;
+  var slots = document.getElementById('heroSlots');
+  var deskCount = document.getElementById('deskCount');
+  var heroDesk = document.getElementById('heroDesk');
+  var heroAdd = document.getElementById('heroAdd');
+  var placed = 0;
+  function renderDesk(){
+    slots.innerHTML='';
+    var total = Math.max(CAP, placed);
+    for(var i=0;i<total;i++){
+      if(i<placed){
+        var s=document.createElement('div');
+        s.className='sheet'+(i>=CAP?' over':'');
+        s.textContent=String.fromCharCode(65+i);
+        slots.appendChild(s);
+      } else {
+        var e=document.createElement('div'); e.className='slot'; slots.appendChild(e);
+      }
+    }
+    deskCount.textContent = placed+' / '+CAP;
+  }
+  renderDesk();
+  heroAdd.addEventListener('click', function(){
+    placed++;
+    if(placed>CAP && !RM){ heroDesk.classList.remove('shake'); void heroDesk.offsetWidth; heroDesk.classList.add('shake'); }
+    if(placed>=7){ placed=0; }
+    renderDesk();
+    heroAdd.textContent = placed===0 ? '資料を1枚のせる' : (placed>CAP ? '机からあふれた（押し出される）' : '資料を1枚のせる');
+  });
+
+  /* ---- STEP1 digit span ---- */
+  var spanStim=document.getElementById('spanStim'),
+      spanInput=document.getElementById('spanInput'),
+      spanBtn=document.getElementById('spanBtn'),
+      spanV=document.getElementById('spanVerdict');
+  var spanLen=3, spanSeq='', spanPhase='idle', best=0;
+  function randDigits(n){var s='';for(var i=0;i<n;i++)s+=Math.floor(Math.random()*10);return s;}
+  function showVerdict(el,cls,html){el.className='verdict show '+cls;el.innerHTML=html;}
+  spanBtn.addEventListener('click', function(){
+    if(spanPhase==='idle' || spanPhase==='next'){
+      spanSeq=randDigits(spanLen);
+      spanV.className='verdict';
+      spanInput.style.display='none'; spanInput.value='';
+      spanStim.textContent=spanSeq;
+      spanBtn.disabled=true; spanBtn.textContent='記憶中…';
+      var t = RM?2200:Math.min(900+spanLen*350,4200);
+      setTimeout(function(){
+        spanStim.textContent='—';
+        spanInput.style.display='block'; spanInput.focus();
+        spanBtn.disabled=false; spanBtn.textContent='答え合わせ';
+        spanPhase='answer';
+      }, t);
+    } else if(spanPhase==='answer'){
+      var ans=spanInput.value.replace(/[^0-9]/g,'');
+      if(ans===spanSeq){
+        best=spanLen;
+        showVerdict(spanV,'ok','<b>正解。</b> '+spanLen+'枚を保持できました。机を1枚広げます。');
+        spanLen++;
+        spanBtn.textContent='次の長さへ（'+spanLen+'枚）'; spanPhase='next';
+      } else {
+        showVerdict(spanV,'amb','ここで限界。あなたの数字スパンは <b>'+(best||(spanLen-1>0?spanLen-1:0))+'枚</b> 前後。これが、いま数字をのせられる机の広さです。');
+        spanBtn.textContent='もう一度はじめる'; spanLen=3; best=0; spanPhase='idle';
+        spanInput.style.display='none';
+      }
+    }
+  });
+
+  /* ---- STEP2 interference ---- */
+  var WORDS=['みかん','電車','手紙','鏡','毛布','時計','鉛筆','椅子','財布','名簿','封筒','傘'];
+  var intStim=document.getElementById('intStim'),
+      intInput=document.getElementById('intInput'),
+      intBtn=document.getElementById('intBtn'),
+      intV=document.getElementById('intVerdict');
+  var intSet=[], intPhase='idle';
+  function pick6(){var p=WORDS.slice();var r=[];for(var i=0;i<6;i++){r.push(p.splice(Math.floor(Math.random()*p.length),1)[0]);}return r;}
+  intBtn.addEventListener('click', function(){
+    if(intPhase==='idle'){
+      intSet=pick6();
+      intV.className='verdict';
+      intInput.style.display='none'; intInput.value='';
+      intStim.textContent=intSet.join('　');
+      intBtn.disabled=true; intBtn.textContent='記憶中…';
+      setTimeout(function(){
+        // interference: force a calculation
+        var a=Math.floor(Math.random()*40)+10, b=Math.floor(Math.random()*40)+10;
+        intStim.innerHTML='割り込み計算：<br><span class="num" style="font-size:30px">'+a+' + '+b+' = ?</span>';
+        window._intAns=a+b;
+        intBtn.disabled=false; intBtn.textContent='計算した。単語を思い出す';
+        intPhase='calc';
+      }, RM?3000:3200);
+    } else if(intPhase==='calc'){
+      intStim.textContent='さあ、6つの単語は？';
+      intInput.style.display='block'; intInput.focus();
+      intBtn.textContent='答え合わせ'; intPhase='answer';
+    } else if(intPhase==='answer'){
+      var got=intInput.value.split(/[\s　,、]+/).filter(Boolean);
+      var hit=0; for(var i=0;i<intSet.length;i++){ if(got.indexOf(intSet[i])>=0) hit++; }
+      var lost=intSet.length-hit;
+      var cls = hit>=5?'ok':(hit>=3?'amb':'ng');
+      showVerdict(intV,cls,'<b>'+hit+' / 6 回収。</b> 割り込みで <b>'+lost+'枚</b> が机から落ちました。正解は「'+intSet.join('・')+'」。割り込みが多いほど、こぼれる量は増えます。');
+      intBtn.textContent='もう一度ためす'; intPhase='idle'; intInput.style.display='none';
+    }
+  });
+
+  /* ---- STEP3 chunking ---- */
+  var chunkRow=document.getElementById('chunkRow'), chunkSw=document.getElementById('chunkSw');
+  var chunked=false;
+  function renderChunk(){
+    if(chunked){
+      chunkRow.classList.add('on');
+      chunkRow.innerHTML='<span class="g">090</span><span class="g">1234</span><span class="g">5678</span>';
+    } else {
+      chunkRow.classList.remove('on');
+      chunkRow.textContent='09012345678';
+    }
+  }
+  chunkSw.addEventListener('click', function(){
+    chunked=!chunked; chunkSw.classList.toggle('on',chunked); renderChunk();
+  });
+
+  /* ---- QR (generated, no external dep) ---- */
+  // lightweight QR via api-free canvas is heavy; use a data-encoded image service-free fallback:
+  // draw a labeled placeholder that links text; primary CTA is the button below.
+  var qr=document.getElementById('qrImg');
+  qr.src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQ4AAAEOCAIAAAD3027yAAAEsklEQVR4nO3dwbHbNhRAUX+PC0h3KSO1pIx0lw7orVfQnYFhANI5W82nqC/dweIR5NfzPN+AV77vPgG4g1QgkQokUoFEKpBIBRKpQCIVSKQCyY/xy3/98/efOY8/5v9//xu8eubnHZ/zjPHnvfF/NWP8ea0qkEgFEqlAIhVIpAKJVCCRCiRSgUQqkLyY1o+tmyLPmJkiz8yn1/3t2MyR132D7/fbsKpAIhVIpAKJVCCRCiRSgUQqkEgFEqlAMjWtH1u393rXJHjdXvN1E/d1VwnMuPG3YVWBRCqQSAUSqUAiFUikAolUIJEKJFKBZOG0/kZnTpE/bZZ/JqsKJFKBRCqQSAUSqUAiFUikAolUIJEKJKb1v826efyM93u6/C5WFUikAolUIJEKJFKBRCqQSAUSqUAiFUgWTuvtzP7VzNR83f74XbP8G38bVhVIpAKJVCCRCiRSgUQqkEgFEqlAIhVIpqb1n7Zv+/2m5uu83yeyqkAiFUikAolUIJEKJFKBRCqQSAUSqUDyYlp/4x7odc6cQO96Mv2n/TasKpBIBRKpQCIVSKQCiVQgkQokUoFEKpB8Pc8zeHndrHfszH3qZz6Z/syzWmfd5x0f2aoCiVQgkQokUoFEKpBIBRKpQCIVSKQCydS0fuzGWf6n3a9+bNc3OLbrXgJWFUikAolUIJEKJFKBRCqQSAUSqUAiFUi27a3fdeR1brxKYN377voG111hYFWBRCqQSAUSqUAiFUikAolUIJEKJFKB5MW0fuzGHdI3HvnM9x3b9duYOfKYVQUSqUAiFUikAolUIJEKJFKBRCqQSAWSH+OXz9wBf+NVAjPe787/u97Xc+thOalAIhVIpAKJVCCRCiRSgUQqkEgFkhfT+l1unKnP2HXtwtiN9wPw3HrYTCqQSAUSqUAiFUikAolUIJEKJFKB5MW0/sy56Y2z/HUz9V127YAf89x62EwqkEgFEqlAIhVIpAKJVCCRCiRSgWTqufUzzpypj+26I/2MM++EP+a59XAxqUAiFUikAolUIJEKJFKBRCqQSAWSqefWn+nM6wB2TaDPnMeP2VsPF5MKJFKBRCqQSAUSqUAiFUikAolUINm2t/5MZ86Jxz5tx/8uVhVIpAKJVCCRCiRSgUQqkEgFEqlAIhVI3nBv/djMJPjMefwuN07cZ1hVIJEKJFKBRCqQSAUSqUAiFUikAolUIHkxrR87cyK7bn/8riOf+X/etfN+nfEnsqpAIhVIpAKJVCCRCiRSgUQqkEgFEqlAMjWtH1s3cz1zTrxuHr/r/vxn7unfxaoCiVQgkQokUoFEKpBIBRKpQCIVSKQCycJp/Y1u3Fs//tt1u/Y/7RoCqwokUoFEKpBIBRKpQCIVSKQCiVQgkQokpvW/zbop8pn39p9537F11y7MnJVVBRKpQCIVSKQCiVQgkQokUoFEKpBIBZKF0/ozn7Y+48YJ9K699WdeuzDDqgKJVCCRCiRSgUQqkEgFEqlAIhVIpALJ1LT+/Z5rfuZM/Uy7rsaY+V/NfEdWFUikAolUIJEKJFKBRCqQSAUSqUAiFUi+nufZfQ5wAasKJFKBRCqQSAUSqUAiFUikAolUIJEKJD8BBfOG3hRGVDkAAAAASUVORK5CYII=';
+})();
+</script>
+</body>
+</html>
